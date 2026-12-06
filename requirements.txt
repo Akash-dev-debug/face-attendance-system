@@ -1,6 +1,7 @@
-flask
+Flask
 opencv-contrib-python
 numpy
-
 python-dotenv
 gunicorn
+boto3
+waitress

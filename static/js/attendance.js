@@ -9,7 +9,8 @@ const SCAN_INTERVAL_MS = 1500;
 const registerModal = document.getElementById("register-modal");
 let consecutiveUnknown = 0;
 let modalShownRecently = false;
-
+let lastMatchedId = null;
+let matchStreak = 0;
 async function startCamera() {
   const stream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: "user" } });
   video.srcObject = stream;

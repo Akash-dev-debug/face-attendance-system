@@ -1,9 +1,31 @@
-venv/
-__pycache__/
-*.pyc
-attendance.db
-trainer/*.yml
-static/dataset/*
-!static/dataset/.gitkeep
+# Environment variables and secrets
 .env
+.env.*
+!.env.example
+
+# Python environments
+venv/
+aws-venv/
+.venv/
+
+# Python cache
+__pycache__/
+*.py[cod]
+
+# Local databases
+*.db
+*.sqlite
+*.sqlite3
+*.db-wal
+*.db-shm
+
+# Face recognition data
+static/dataset/
+trainer/
+
+# Generated exports
+demo_exports/
+
+# IDE and operating system files
 .DS_Store
+.vscode/

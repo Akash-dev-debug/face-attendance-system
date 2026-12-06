@@ -1,73 +1,228 @@
 {% extends "base.html" %}
 {% block title %}Dashboard · Checkpoint{% endblock %}
 {% set active = 'dashboard' %}
+
 {% block content %}
 <div class="page-header">
   <h1>Overview</h1>
   <p>A snapshot of who's registered and who's checked in today.</p>
 </div>
 
+<!-- Existing local statistics -->
 <div class="stat-grid">
   <div class="stat-card">
     <div class="stat-value mono" data-count="{{ stats.total_users }}">0</div>
     <div class="stat-label">Registered people</div>
   </div>
+
   <div class="stat-card accent">
     <div class="stat-value mono" data-count="{{ stats.present_today }}">0</div>
     <div class="stat-label">Present today</div>
   </div>
+
   <div class="stat-card">
     <div class="stat-value mono" data-count="{{ stats.absent_today }}">0</div>
     <div class="stat-label">Not yet checked in</div>
   </div>
 </div>
 
+<!-- Existing attendance chart -->
 <div class="panel">
   <h2>Last 7 days</h2>
   <div class="chart-row" id="chart-row"></div>
 </div>
 
+<!-- NEW: AWS Cloud Summary -->
+<div class="panel" id="aws-cloud-panel">
+  <h2>AWS Cloud Summary</h2>
+
+  <p id="aws-cloud-status" aria-live="polite">
+    Connecting to AWS Lambda...
+  </p>
+
+  <div class="stat-grid">
+    <div class="stat-card">
+      <div class="stat-value mono" id="aws-total-students">--</div>
+      <div class="stat-label">Cloud registered students</div>
+    </div>
+
+    <div class="stat-card accent">
+      <div class="stat-value mono" id="aws-total-attendance">--</div>
+      <div class="stat-label">Cloud attendance records</div>
+    </div>
+  </div>
+
+  <div style="margin-top: 20px;">
+    <h3>Department-wise attendance</h3>
+    <div id="aws-department-summary">
+      <p>Waiting for AWS data...</p>
+    </div>
+  </div>
+</div>
+
+<!-- Existing quick links -->
 <div class="panel">
   <h2>Get started</h2>
+
   <div class="quick-links">
-    <a href="/register" class="quick-link"><strong>Register a person</strong><span>Add someone new and capture their face</span></a>
-    <a href="/attendance" class="quick-link"><strong>Take attendance</strong><span>Open the camera and start recognizing</span></a>
-    <a href="/records" class="quick-link"><strong>View records</strong><span>Browse and export attendance logs</span></a>
+    <a href="/register" class="quick-link">
+      <strong>Register a person</strong>
+      <span>Add someone new and capture their face</span>
+    </a>
+
+    <a href="/attendance" class="quick-link">
+      <strong>Take attendance</strong>
+      <span>Open the camera and start recognizing</span>
+    </a>
+
+    <a href="/records" class="quick-link">
+      <strong>View records</strong>
+      <span>Browse and export attendance logs</span>
+    </a>
   </div>
 </div>
 
 <script>
-  // Animate stat numbers counting up
+  // Animate existing local statistic numbers
   document.querySelectorAll('.stat-value[data-count]').forEach(el => {
-    const target = parseInt(el.dataset.count, 10);
+    const target = parseInt(el.dataset.count, 10) || 0;
     let current = 0;
+
     const step = Math.max(1, Math.ceil(target / 20));
+
     const timer = setInterval(() => {
       current += step;
-      if (current >= target) { current = target; clearInterval(timer); }
+
+      if (current >= target) {
+        current = target;
+        clearInterval(timer);
+      }
+
       el.textContent = current;
     }, 30);
   });
 
-  // Build the 7-day chart from server data
+
+  // Build the existing seven-day chart
   const chartData = {{ stats.last_7_days | tojson }};
   const chartRow = document.getElementById("chart-row");
-  const maxVal = Math.max(1, ...chartData.map(d => d.count));
+
+  const maxVal = Math.max(
+    1,
+    ...chartData.map(d => d.count)
+  );
 
   if (chartData.length === 0) {
-    chartRow.innerHTML = '<div class="empty-state" style="width:100%;">No activity yet this week.</div>';
+    chartRow.innerHTML =
+      '<div class="empty-state" style="width:100%;">No activity yet this week.</div>';
   } else {
     chartData.forEach(d => {
       const heightPct = (d.count / maxVal) * 100;
-      const dateLabel = d.date.slice(5); // MM-DD
+      const dateLabel = d.date.slice(5);
+
       const wrap = document.createElement("div");
       wrap.className = "chart-bar-wrap";
+
       wrap.innerHTML = `
-        <div class="chart-bar" style="height:${Math.max(6, heightPct)}%;" title="${d.count} present"></div>
+        <div class="chart-bar"
+             style="height:${Math.max(6, heightPct)}%;"
+             title="${d.count} present"></div>
         <div class="chart-label">${dateLabel}</div>
       `;
+
       chartRow.appendChild(wrap);
     });
   }
+
+
+  // NEW: Retrieve AWS cloud summary through Flask and Lambda
+  async function loadAwsCloudSummary() {
+    const statusElement =
+      document.getElementById("aws-cloud-status");
+
+    const studentsElement =
+      document.getElementById("aws-total-students");
+
+    const attendanceElement =
+      document.getElementById("aws-total-attendance");
+
+    const departmentElement =
+      document.getElementById("aws-department-summary");
+
+    try {
+      const response = await fetch("/api/cloud_summary", {
+        method: "GET",
+        credentials: "same-origin",
+        headers: {
+          "Accept": "application/json"
+        }
+      });
+
+      const data = await response.json();
+
+      if (response.status === 403) {
+        statusElement.textContent =
+          "Please log in as admin to view AWS cloud statistics.";
+        return;
+      }
+
+      if (!response.ok || !data.success) {
+        throw new Error(
+          data.message || "AWS summary request failed."
+        );
+      }
+
+      // Display cloud totals
+      studentsElement.textContent =
+        data.total_students ?? 0;
+
+      attendanceElement.textContent =
+        data.total_attendance_records ?? 0;
+
+      statusElement.textContent =
+        "Successfully connected to AWS Lambda and DynamoDB.";
+
+      // Display department-wise attendance
+      departmentElement.replaceChildren();
+
+      const departments =
+        data.department_wise_attendance || {};
+
+      const entries = Object.entries(departments);
+
+      if (entries.length === 0) {
+        const emptyMessage = document.createElement("p");
+        emptyMessage.textContent =
+          "No department attendance records available.";
+
+        departmentElement.appendChild(emptyMessage);
+      } else {
+        const list = document.createElement("ul");
+
+        entries.forEach(([department, count]) => {
+          const item = document.createElement("li");
+
+          item.textContent =
+            `${department}: ${count} attendance record(s)`;
+
+          list.appendChild(item);
+        });
+
+        departmentElement.appendChild(list);
+      }
+
+    } catch (error) {
+      console.error("AWS CLOUD SUMMARY ERROR:", error);
+
+      statusElement.textContent =
+        "AWS cloud summary is currently unavailable.";
+
+      departmentElement.textContent =
+        "Unable to load department statistics.";
+    }
+  }
+
+  // Load AWS data when the dashboard opens
+  loadAwsCloudSummary();
 </script>
 {% endblock %}
